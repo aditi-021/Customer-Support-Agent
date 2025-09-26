@@ -1,0 +1,22 @@
+[
+  {
+    "question": "What items can I schedule for pickup?",
+    "answer": "You can schedule pickups for electornic-waste, plastics, used cooking oil (UCO), and textile."
+  },
+  {
+    "question": "How do I earn rewards?",
+    "answer": "You earn reward points for every successful pickup request. The number of points depends on the category and quantity."
+  },
+  {
+    "question": "What happens after I place a pickup request?",
+    "answer": "After placing a request, our team reviews it and schedules a pickup at your convenience. You’ll be notified once it’s confirmed."
+  },
+  {
+    "question": "How can I redeem my rewards?",
+    "answer": "You can redeem your reward points in the rewards section of the app for vouchers or discounts."
+  },
+  {
+    "question": "How much do you charge to pickup the waste?",
+    "answer": "There is no fees for pickup as of now. Infact, you earn rewards for every successful pickup."
+  }
+]

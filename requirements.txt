@@ -1,0 +1,8 @@
+langchain
+langchain-openai
+langgraph
+openai
+typing_extensions
+python-dotenv
+tiktoken
+faiss-cpu
