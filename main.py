@@ -18,7 +18,7 @@ def main():
         #store user message
         session_manager.add_message(session.session_id, "user", user_input)
         #send to chatbot core
-        response = stream_graph_updates(user_input)
+        response = stream_graph_updates(user_input, thread_id=session.session_id)
         
         #store bot reply 
         session_manager.add_message(session.session_id, "bot", response)

@@ -1,0 +1,47 @@
+{
+    "411001": {
+        "services": ["uco", "textile", "plastic"]
+    },
+    "411002": {
+        "services": ["uco", "plastic", "ewaste"]
+    },
+    "411003": {
+        "services": ["textile", "plastic", "ewaste"]
+    },
+    "411004": {
+        "services": ["uco", "textile", "ewaste"]
+    },
+    "411005": {
+        "services": ["uco", "plastic", "ewaste"]
+    },
+    "411006": {
+        "services": ["textile", "plastic", "ewaste"]
+    },
+    "411007": {
+        "services": ["uco", "textile"]
+    },
+    "411008": {
+        "services": ["uco", "textile", "plastic", "ewaste"]
+    },
+    "411009": {
+        "services": ["plastic", "ewaste"]
+    },
+    "411010": {
+        "services": ["uco", "textile", "plastic"]
+    },
+    "411011": {
+        "services": ["uco", "ewaste"]
+    },
+    "411012": {
+        "services": ["textile", "plastic"]
+    },
+    "411013": {
+        "services": ["uco", "textile", "ewaste"]
+    },
+    "411014": {
+        "services": ["plastic", "ewaste"]
+    },
+    "411015": {
+        "services": ["uco", "plastic", "textile"]
+    }
+}
