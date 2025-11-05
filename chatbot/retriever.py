@@ -4,7 +4,7 @@ from openai import OpenAI
 from typing import TypedDict, Optional 
 import numpy as np
 
-client = OpenAI()
+client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 class FAQResult(TypedDict):
     answer: str
     score: float

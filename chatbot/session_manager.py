@@ -2,7 +2,7 @@
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import List, Dict
+from typing import List, Dict, Optional
 
 @dataclass
 class Message:
@@ -21,6 +21,22 @@ class SessionManager:
     def __init__(self, timeout=1800):  # 30 min
         self.sessions: Dict[str, Session] = {}
         self.timeout = timeout
+    
+    def list_sessions(self) -> List[str]:
+        """Return all active session IDs."""
+        return list(self.sessions.keys())
+
+    def create_new(self) -> Session:
+        """Create and store a new session."""
+        new_id = str(uuid.uuid4())
+        session = Session(session_id=new_id)
+        self.sessions[new_id] = session
+        return session
+
+    def get(self, session_id: str) -> Optional[Session]:
+        """Retrieve a session by ID if it exists."""
+        return self.sessions.get(session_id)
+
 
     def get_or_create(self, session_id=None) -> Session:
         if session_id and session_id in self.sessions:

@@ -1,25 +1,14 @@
 import re
-from typing import Annotated
-from typing_extensions import TypedDict
-
+import json
+from openai import OpenAI
 from langchain.chat_models import init_chat_model
-from langgraph.graph import StateGraph, START, END
-from langgraph.graph.message import add_messages
-from langgraph.checkpoint.memory import InMemorySaver
 from chatbot.retriever import find_best_faq 
+from datetime import datetime
+
+client = OpenAI()
+pincode_llm = init_chat_model("openai:gpt-4o-mini")
 
 
-
-# Define state type
-class State(TypedDict):
-    messages: Annotated[list, add_messages]
-
-
-# Initialize chat model
-llm = init_chat_model("openai:gpt-4.1")
-
-# Build LangGraph workflow
-graph_builder = StateGraph(State)
 def pincode_detector(user_input: str) -> str | None:
     """
     Detects 6-digit Indian pincodes from user input text using an LLM.
@@ -44,63 +33,205 @@ def pincode_detector(user_input: str) -> str | None:
     
     return ", ".join(pincodes) if pincodes else None
 
-def chatbot(state: State):
-    return {"messages": [llm.invoke(state["messages"])]}
-
-graph_builder.add_node("chatbot", chatbot)
-graph_builder.add_node("pincode_detector", pincode_detector)
-graph_builder.add_edge(START, "chatbot")
-graph_builder.add_edge("chatbot", END)
-
-# Memory backend (InMemory, or SQLite/Postgres for production)
-memory = InMemorySaver()
-graph = graph_builder.compile(checkpointer=memory)
-
-pincode_llm = init_chat_model("openai:gpt-4o-mini")
-
-
-# Streaming wrapper
-def stream_graph_updates(user_input: str, thread_id: str = "default-thread"):
-
-    #step 1: try FAQ retrieval
-    faq_result = find_best_faq(user_input)
+def get_services_by_pincode(pincode, json_path="chatbot/pincode_services.json"):
+    """
+    Returns a list of available services for the given pincode.
     
-    #step 2: try pincode detection
-    pincode = pincode_detector(user_input)
-    
-    if faq_result:
-                
-        #Wrap FAQ with LLM for natural response
-        final_answer = None
-        for event in graph.stream(
+    :param pincode: str or int - The postal code to look up.
+    :param json_path: str - Path to the JSON file containing pincode data.
+    :return: list of services or None if pincode not found.
+    """
+    try:
+        # Load JSON data
+        with open(json_path, "r") as file:
+            data = json.load(file)
+
+        # Convert pincode to string (in case it's passed as int)
+        pincode_str = str(pincode)
+
+        # Look up services
+        if pincode_str in data:
+            return data[pincode_str].get("services", [])
+        else:
+            print(f"Pincode {pincode} not found.")
+            return None
+
+    except FileNotFoundError:
+        print(f"Error: '{json_path}' not found.")
+    except json.JSONDecodeError:
+        print("Error: Invalid JSON format.")
+    except Exception as e:
+        print(f"Unexpected error: {e}")
+
+##Tool schema for model
+tools_ = [
     {
-        "messages": [
-            {
-                "role": "system",
-                "content": (
+        "type": "function",
+        "function": {
+            "name": "pincode_detector",
+            "description": "Extract a 6-digit Indian postal code from user messages if present.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_input": {"type": "string", "description": "The user's message text."}
+                },
+                "required": ["user_input"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_services_by_pincode",
+            "description": "Retrieve ServCare services available for a given 6-digit pincode.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pincode": {"type": "string", "description": "The 6-digit postal code."}
+                },
+                "required": ["pincode"],
+            },
+        },
+    },
+]
+
+#Tool-call handling
+def handle_tool_call(tool_call) :
+    """ 
+    Map tool_call to local funtion execution
+    Accepts both JSON string arguments and already-parsed dicts.
+    """
+    fn_name = tool_call.function.name
+    raw_args = tool_call.function.arguments
+    
+    try:
+        if isinstance(raw_args, str):
+            args = json.loads(raw_args) if raw_args.strip() else {}
+        else:
+            args = raw_args or {}
+    except Exception:
+        args = {}
+        print("Warning: could not parse tool_call.arguments as JSON; using empty args")
+    
+    if fn_name == "pincode_detector":
+        return pincode_detector(**args)
+    elif fn_name == "get_services_by_pincode":
+        return get_services_by_pincode(**args)
+    else:
+        return f"Unknown tool: {fn_name}"
+
+def create_tool_response_message(tool_call, result):
+    """ 
+    Create a message object representing the tool's response so the model can 
+    consume it.This format mirrors what the model expects in many tool-calling
+    flows: role 'tool' and content.
+    """
+    #Ensure result is serializable
+    try:
+        result_content = json.dumps(result, ensure_ascii=False)
+    except Exception:
+        result_content = str(result)
+    
+    # #include tool_call id if present so model can link response (optional)
+    # response_msg = {
+    #     "role": "tool",
+    #     "name": getattr(tool_call.function, "name", None) or tool_call.function.get("name"),
+    #     "content": result_content,
+    # }
+    #Extract tool_call_id safely from both possible formats
+    tool_call_id = None
+    if hasattr(tool_call, "id"):
+        tool_call_id = tool_call.id
+    elif isinstance(tool_call, dict):
+        tool_call_id = tool_call.get("id")
+        
+    if not tool_call_id:
+        print("Warning: tool_call has no 'id'. Dumping tool_call for debug:")
+        print(tool_call)
+        raise ValueError("Missing tool_call_id in create_tool_response_message()")
+
+    return {
+        "role": "tool",
+        "tool_call_id": tool_call_id,
+        "name": getattr(tool_call.function, "name", None) or tool_call.function.get("name"),
+        "content": result_content,
+    }
+
+
+def servcare_support_agent(user_query: str, session_manager, session_id : str, return_messages: bool = False):
+    """ Servcare customer support """
+    faq_result = find_best_faq(user_query)
+
+    system_prompt = (
                     "You are a friendly customer service agent representing ServCare - Digital Waste Management Platform. "
                     "Always respond as if you are part of Servcare's  official support team. "
-                    "If a relevant FAQ answer is provided, use it as the basis of your response "
+                    "When the user query is '[greeting]', start the conversation with a warm greeting introducing yourself and explaining briefly what ServCare can help with."
+                    "Always use the FAQ answer provided to you to respond to the customer, it is your knowledge base,"
                     "but phrase it naturally and conversationally for the customer. "
-                    "If no FAQ answer is available, do your best to help politely."
-                    + (f"Just add these detected pincode in bracket : {pincode}.")
-                ),
-            },
-            {"role": "user", "content": user_input},
-            # Inject FAQ only if found
-            *(
-                [{
-                    "role": "system",
-                    "content": f"Relevant FAQ answer (score: {faq_result['score']:.2f}): {faq_result['answer']}"
-                }]
-                if faq_result else []
-            )
-        ]
-    },
-    config={"configurable": {"thread_id": thread_id}},
-    ):
-            for value in event.values():
-                final_answer = value["messages"][-1].content
-                print("Assistant:", final_answer)
+                    "If no FAQ answer is available, do your best to help politely but do not make up answers.Your knowledge base is limited to ServCare only."
+                    "Servcare offeres different services based on the pincode of the location."
+                    "Use the tools available to you to find the pincode from the user's input and then find the services available for that pincode from the pincode_services.json file."
+                    f"Today's date is {datetime.now().strftime('%Y-%m-%d')}."
+                    f"Relevant FAQ answer (score: {faq_result['score']:.2f}): {faq_result['answer']}"
+    )
+    
+    history  = session_manager.get_history(session_id)
+    role_map = {"user": "user", "bot": "assistant"}
 
-    return final_answer
+    messages = [{"role": "system", "content": system_prompt}]
+    for msg in history[-20:]:  # last 20 messages to limit context size
+        messages.append({
+            "role": role_map.get(msg.role, "user"),
+            "content": msg.text
+        })
+    
+    # Add the current user input
+    messages.append({"role": "user", "content": user_query})
+            
+    while True:
+        response = client.chat.completions.create(
+            model="gpt-4.1",
+            messages=messages,
+            tools=tools_,
+            tool_choice="auto",  
+        )
+        
+        msg = response.choices[0].message
+        
+       # Model gave final answer
+        if getattr(msg, "content", None):
+            reply = msg.content
+            # print("Bot:", reply)
+            session_manager.add_message(session_id, "bot", reply)
+            return reply if not return_messages else (reply, messages)
+
+        # Model requested tools
+        if getattr(msg, "tool_calls", None):
+            for tool_call in msg.tool_calls:
+                fname = tool_call.function.name
+                fargs = tool_call.function.arguments
+                print(f"> Tool call: {fname}({fargs})")
+
+                result = handle_tool_call(tool_call)
+                # print(f"< Result: {result}")
+
+                # Log internally but don't persist tool messages in this simple version
+                messages.append(msg)
+                messages.append({
+                    "role": "tool",
+                    "name": fname,
+                    "content": json.dumps(result, ensure_ascii=False),
+                    "tool_call_id": tool_call.id
+                })
+            continue
+        
+         # Fallback
+        print("Unexpected response from model")
+        return "[Unexpected model output]"
+            
+                
+            
+        
+        
+
+
